@@ -85,6 +85,10 @@ describe("escapeHtml", () => {
 });
 
 describe("buildReleaseFromTag", () => {
+  it("accepts stable releases", () => {
+    expect(buildReleaseFromTag("v1.2.3")?.tag).toBe("v1.2.3");
+  });
+
   it("constructs download URLs from a tag", () => {
     const result = buildReleaseFromTag("v0.1.17-alpha.0");
     expect(result).toEqual({
@@ -95,5 +99,22 @@ describe("buildReleaseFromTag", () => {
           "https://github.com/voidzero-dev/vite-plus/releases/download/v0.1.17-alpha.0/vp-setup-aarch64-pc-windows-msvc.exe",
       },
     });
+  });
+
+  it.each([
+    "",
+    "latest",
+    "1.2.3",
+    "v1.2",
+    "v1.2.3-alpha..1",
+    "v1.2.3/other",
+    "v1.2.3\\other",
+    "v1.2.3%2Fother",
+    "v1.2.3?query",
+    "v1.2.3#fragment",
+    "v1.2.3\r\n",
+    "v1.2.3-" + "a".repeat(256),
+  ])("rejects invalid release tag %j", (tag) => {
+    expect(buildReleaseFromTag(tag)).toBeNull();
   });
 });

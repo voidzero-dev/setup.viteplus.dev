@@ -12,6 +12,7 @@ const ASSET_NAMES: Record<Arch, string> = {
 };
 const LATEST_CACHE_TTL = 300; // 5 minutes
 const DEFAULT_DIST_TAG = "latest";
+const RELEASE_TAG = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 type Arch = "x64" | "arm64";
 
@@ -34,7 +35,10 @@ export function detectArch(
   return "x64";
 }
 
-export function buildReleaseFromTag(tag: string): CachedRelease {
+export function buildReleaseFromTag(tag: string): CachedRelease | null {
+  // Keep the release tag within a single GitHub download path segment.
+  if (tag.length > 256 || !RELEASE_TAG.test(tag)) return null;
+
   const base = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${tag}`;
   return {
     tag,
@@ -65,17 +69,13 @@ async function fetchNpmDistTagVersion(distTag: string): Promise<string | null> {
 const LATEST_CACHE_KEY = "release:latest";
 const LATEST_STALE_KEY = "release:latest:stale";
 
-async function getRelease(tag: string | undefined): Promise<CachedRelease | null> {
-  // Tags are immutable — construct the download URL directly, no network or cache needed
-  if (tag) return buildReleaseFromTag(tag);
-
-  // "Latest" path: use KV cache to avoid hitting npm on every request
+async function getLatestRelease(): Promise<CachedRelease | null> {
   const cached = await kv.get<CachedRelease>(LATEST_CACHE_KEY);
   if (cached) return cached;
 
   const version = await fetchNpmDistTagVersion(DEFAULT_DIST_TAG);
-  if (version) {
-    const release = buildReleaseFromTag(`v${version}`);
+  const release = version ? buildReleaseFromTag(`v${version}`) : null;
+  if (release) {
     try {
       await Promise.all([
         kv.put(LATEST_CACHE_KEY, release, { ttl: LATEST_CACHE_TTL }),
@@ -87,7 +87,7 @@ async function getRelease(tag: string | undefined): Promise<CachedRelease | null
     return release;
   }
 
-  // npm unreachable — fall back to stale cache
+  // Fall back to the stale cache if npm has no usable version.
   return kv.get<CachedRelease>(LATEST_STALE_KEY);
 }
 
@@ -230,18 +230,22 @@ setupDownloadLink();
 
 export const GET = defineHandler(async (c) => {
   const queryArch = c.req.query("arch");
+  const arch = queryArch ? detectArch(queryArch, c.req.header("user-agent")) : undefined;
+  if (arch === null) {
+    return c.json({ error: "Invalid architecture. Use 'x64' or 'arm64'" }, 400);
+  }
+
   const tag = c.req.query("tag");
+  const release = tag === undefined ? await getLatestRelease() : buildReleaseFromTag(tag);
+  if (!release) {
+    if (tag !== undefined) {
+      return c.json({ error: "Invalid release tag. Use 'v1.2.3' or 'v1.2.3-alpha.0'" }, 400);
+    }
+    return c.json({ error: "No release found" }, 404);
+  }
 
   // When ?arch= is specified, redirect directly (backward-compatible for CLI/curl)
-  if (queryArch) {
-    const arch = detectArch(queryArch, c.req.header("user-agent"));
-    if (arch === null) {
-      return c.json({ error: "Invalid architecture. Use 'x64' or 'arm64'" }, 400);
-    }
-    const release = await getRelease(tag || undefined);
-    if (!release) {
-      return c.json({ error: tag ? `Release '${tag}' not found` : "No release found" }, 404);
-    }
+  if (arch) {
     const downloadUrl = release.assets[arch];
     if (!downloadUrl) {
       return c.json({ error: `No installer found for architecture: ${arch}` }, 404);
@@ -250,9 +254,5 @@ export const GET = defineHandler(async (c) => {
   }
 
   // Serve the download page with client-side architecture detection
-  const release = await getRelease(tag || undefined);
-  if (!release) {
-    return c.json({ error: tag ? `Release '${tag}' not found` : "No release found" }, 404);
-  }
   return c.html(renderDownloadPage(release), { headers: { "Cache-Control": "no-store" } });
 });

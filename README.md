@@ -17,9 +17,11 @@ Serves the download page with client-side architecture detection.
 | Param  | Description                                          | Example                |
 | ------ | ---------------------------------------------------- | ---------------------- |
 | `arch` | Skip the page and redirect directly (`x64`, `arm64`) | `?arch=arm64`          |
-| `tag`  | Pin to a specific release tag                        | `?tag=v0.1.17-alpha.0` |
+| `tag`  | Pin to a release or prerelease                       | `?tag=v0.1.17-alpha.0` |
 
 When `?arch=` is provided, the endpoint returns a 302 redirect instead of the HTML page (useful for CLI/curl).
+
+Omit `tag` to use the latest release. To pin a version, use a tag such as `v1.2.3` or `v1.2.3-rc.1`. Both the page and the direct download return HTTP 400 if the tag is empty, malformed, or longer than 256 characters.
 
 ### `GET /favicon.ico`
 
