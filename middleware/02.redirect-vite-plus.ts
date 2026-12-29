@@ -3,8 +3,8 @@ import { defineMiddleware } from "void";
 // The vite.plus vanity domain is an installer entry point for command-line clients:
 //   curl https://vite.plus     | sh   -> shell installer
 //   irm  https://vite.plus/ps1 | iex  -> PowerShell installer
-// Browsers go to the website instead. Detect them by `Accept: text/html`, not by
-// User-Agent: PowerShell also sends a `Mozilla/5.0` User-Agent.
+// Browsers go to the website. They send `Accept: text/html`. The User-Agent cannot
+// identify them because PowerShell also sends `Mozilla/5.0`.
 const INSTALL_HOST = "vite.plus";
 const WEBSITE = "https://viteplus.dev/";
 const INSTALL_SH = "https://viteplus.dev/install.sh";
